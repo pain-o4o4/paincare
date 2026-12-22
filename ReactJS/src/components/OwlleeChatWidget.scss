@@ -1,0 +1,266 @@
+.owllee-chat-widget {
+    position: fixed;
+    right: 24px;
+    bottom: 24px;
+    z-index: 9999;
+    font-family: inherit;
+
+    .owllee-chat-bubble {
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        border: none;
+        background: #3071ff;
+        color: #ffffff;
+        font-size: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        box-shadow: 0 8px 24px rgba(48, 113, 255, 0.4);
+        transition: transform 0.2s ease, background-color 0.2s ease;
+
+        &:hover {
+            transform: scale(1.06);
+            background: #1f5ce6;
+        }
+    }
+
+    .owllee-chat-panel {
+        position: fixed;
+        right: 24px;
+        bottom: 94px;
+        width: 420px;
+        height: 600px;
+        max-width: calc(100vw - 32px);
+        max-height: calc(100vh - 120px);
+        background: #f8fafc;
+        border-radius: 16px;
+        overflow: hidden;
+        box-shadow: 0 16px 48px rgba(15, 23, 42, 0.22);
+        border: 1px solid rgba(15, 23, 42, 0.08);
+        display: flex;
+        flex-direction: column;
+        transition: width 0.2s ease, height 0.2s ease;
+
+        &.is-expanded {
+            width: 680px;
+            height: calc(100vh - 120px);
+        }
+    }
+
+    .owllee-chat-header {
+        height: 50px;
+        padding: 0 14px;
+        background: #3071ff;
+        color: #ffffff;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-shrink: 0;
+    }
+
+    .owllee-chat-title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+        font-size: 14px;
+    }
+
+    .owllee-status-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: #4ade80;
+        display: inline-block;
+    }
+
+    .owllee-chat-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .owllee-icon-btn {
+        width: 30px;
+        height: 30px;
+        border: none;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.16);
+        color: #ffffff;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+
+        &:hover {
+            background: rgba(255, 255, 255, 0.28);
+        }
+    }
+
+    .owllee-chat-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+
+    .owllee-msg {
+        display: flex;
+
+        &.is-user {
+            justify-content: flex-end;
+
+            .owllee-msg-bubble {
+                background: #3071ff;
+                color: #ffffff;
+                border-bottom-right-radius: 4px;
+            }
+        }
+
+        &.is-assistant {
+            justify-content: flex-start;
+
+            .owllee-msg-bubble {
+                background: #ffffff;
+                color: #1e293b;
+                border: 1px solid #e2e8f0;
+                border-bottom-left-radius: 4px;
+            }
+        }
+    }
+
+    .owllee-msg-bubble {
+        max-width: 86%;
+        padding: 10px 13px;
+        border-radius: 14px;
+        font-size: 13.5px;
+        line-height: 1.5;
+        word-break: break-word;
+
+        p {
+            margin: 0 0 6px;
+            &:last-child {
+                margin-bottom: 0;
+            }
+        }
+
+        ul,
+        ol {
+            margin: 4px 0 6px 18px;
+            padding: 0;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 6px 0;
+            font-size: 12px;
+        }
+
+        th,
+        td {
+            border: 1px solid #cbd5e1;
+            padding: 4px 6px;
+            text-align: left;
+        }
+
+        a {
+            color: #2563eb;
+            text-decoration: underline;
+        }
+    }
+
+    .owllee-typing {
+        color: #64748b;
+        font-style: italic;
+    }
+
+    .owllee-suggestions {
+        margin-top: 10px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+    }
+
+    .owllee-suggestion-chip {
+        background: #ffffff;
+        color: #1d4ed8;
+        border: 1px solid #bfdbfe;
+        border-radius: 16px;
+        padding: 6px 11px;
+        font-size: 12.5px;
+        cursor: pointer;
+        text-align: left;
+        transition: background-color 0.15s ease;
+
+        &:hover {
+            background: #eff6ff;
+        }
+    }
+
+    .owllee-chat-input-bar {
+        padding: 10px 12px;
+        background: #ffffff;
+        border-top: 1px solid #e2e8f0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-shrink: 0;
+
+        textarea {
+            flex: 1;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 8px 10px;
+            font-size: 13.5px;
+            resize: none;
+            outline: none;
+            font-family: inherit;
+
+            &:focus {
+                border-color: #3071ff;
+            }
+        }
+    }
+
+    .owllee-send-btn {
+        width: 38px;
+        height: 38px;
+        border: none;
+        border-radius: 10px;
+        background: #3071ff;
+        color: #ffffff;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+
+        &:disabled {
+            background: #94a3b8;
+            cursor: not-allowed;
+        }
+
+        &.is-stop {
+            background: #ef4444;
+        }
+    }
+}
+
+@media (max-width: 576px) {
+    .owllee-chat-widget {
+        right: 16px;
+        bottom: 16px;
+
+        .owllee-chat-panel {
+            right: 12px;
+            bottom: 84px;
+            width: calc(100vw - 24px);
+            height: calc(100vh - 108px);
+        }
+    }
+}

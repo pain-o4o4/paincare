@@ -1,0 +1,20 @@
+# Local Docker & SQL backups (do not push to GitHub)
+DOCKER/
+*.sql
+
+# Local Owllee knowledge & build guides (do not push to GitHub)
+OwllaKnowledge/
+OwllaKnowledgeBuild/
+
+# Local ChatbotMCP service (only allow .env.example)
+ChatbotMCP/*
+!ChatbotMCP/.env.example
+
+# macOS
+.DS_Store
+
+# Python / FastAPI MCP service
+__pycache__/
+*.py[cod]
+.venv/
+.env
