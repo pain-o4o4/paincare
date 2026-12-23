@@ -17,10 +17,25 @@ const STORAGE_GUEST_KEY = 'owllee_guest_session_id';
 const getBackendUrl = () =>
     (process.env.REACT_APP_BACKEND_URL || 'http://localhost:2004').replace(/\/$/, '');
 
+const generateSecureGuestId = () => {
+    if (typeof window !== 'undefined' && window.crypto) {
+        if (typeof window.crypto.randomUUID === 'function') {
+            return `guest_${window.crypto.randomUUID()}`;
+        }
+        if (typeof window.crypto.getRandomValues === 'function') {
+            const bytes = new Uint8Array(16);
+            window.crypto.getRandomValues(bytes);
+            const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+            return `guest_${hex}`;
+        }
+    }
+    return `guest_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+};
+
 const getOrCreateGuestId = () => {
     let id = localStorage.getItem(STORAGE_GUEST_KEY);
     if (!id) {
-        id = `guest_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        id = generateSecureGuestId();
         localStorage.setItem(STORAGE_GUEST_KEY, id);
     }
     return id;
@@ -73,10 +88,37 @@ const OwlleeChatWidget = () => {
 
     const messagesEndRef = useRef(null);
     const abortControllerRef = useRef(null);
+    const lastClaimedKeyRef = useRef('');
 
     const shouldHide = HIDDEN_PREFIXES.some((prefix) =>
         location.pathname.startsWith(prefix)
     );
+
+    // Tự động gán phiên chat vãng lai cho tài khoản ngay khi người dùng đăng nhập/đăng ký
+    useEffect(() => {
+        const jwtToken = localStorage.getItem('token');
+        const guestId = localStorage.getItem(STORAGE_GUEST_KEY);
+        if (!jwtToken || (!conversationId && !guestId)) return;
+
+        const claimSignature = `${conversationId || ''}|${guestId || ''}|${jwtToken.slice(-12)}`;
+        if (lastClaimedKeyRef.current === claimSignature) return;
+        lastClaimedKeyRef.current = claimSignature;
+
+        fetch(`${getBackendUrl()}/api/owllee/claim-session`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${jwtToken}`,
+                ...(guestId ? { 'x-guest-session-id': guestId } : {})
+            },
+            body: JSON.stringify({
+                conversation_id: conversationId || undefined,
+                guest_session_id: guestId || undefined
+            })
+        }).catch(() => {
+            lastClaimedKeyRef.current = '';
+        });
+    }, [location.pathname, conversationId, isOpen]);
 
     useEffect(() => {
         if (!isOpen || agentLoaded) return;
@@ -134,9 +176,12 @@ const OwlleeChatWidget = () => {
         }
         if (conversationId) {
             try {
+                const headers = { 'x-guest-session-id': getOrCreateGuestId() };
+                const jwtToken = localStorage.getItem('token');
+                if (jwtToken) headers.Authorization = `Bearer ${jwtToken}`;
                 await fetch(
                     `${getBackendUrl()}/api/owllee/conversations/${conversationId}/stop`,
-                    { method: 'POST' }
+                    { method: 'POST', headers }
                 );
             } catch {
                 // ignore stop error

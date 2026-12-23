@@ -8,4 +8,23 @@ const searchRateLimiter = rateLimit({
     legacyHeaders: false, // Disable the `X-RateLimit-*` headers
 });
 
-export { searchRateLimiter };
+const botRateLimiter = rateLimit({
+    windowMs: 60 * 1000, // 1 phút
+    max: 120, // Giới hạn tối đa 120 request/phút cho Bot Owllee
+    message: { errCode: 429, message: 'Bot vượt quá giới hạn request/phút, vui lòng thử lại sau.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+});
+
+const applyBotRateLimiter = (req, res, next) => {
+    if (
+        req.headers['bookingcarekey'] ||
+        req.headers['x-bookingcare-key'] ||
+        req.headers['x_bookingcare_key']
+    ) {
+        return botRateLimiter(req, res, next);
+    }
+    return next();
+};
+
+export { searchRateLimiter, botRateLimiter, applyBotRateLimiter };

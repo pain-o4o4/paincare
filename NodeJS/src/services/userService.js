@@ -33,8 +33,8 @@ let initiateRegisterService = (data) => {
                 return;
             }
 
-            let existed = await checkUserEmail(normalizedEmail);
-            if (existed) {
+            let existingUser = await db.User.findOne({ where: { email: normalizedEmail } });
+            if (existingUser && existingUser.password) {
                 resolve({ errCode: 3, errMessage: "The email is already in use. Please try another email!" });
                 return;
             }
@@ -160,8 +160,8 @@ let verifyRegisterService = (data) => {
                 return;
             }
 
-            const existedUser = await checkUserEmail(normalizedEmail);
-            if (existedUser) {
+            const existingUser = await db.User.findOne({ where: { email: normalizedEmail } });
+            if (existingUser && existingUser.password) {
                 await removeRegistration(normalizedEmail);
                 resolve({ errCode: 6, errMessage: "The email is already in use. Please login instead." });
                 return;
@@ -169,19 +169,34 @@ let verifyRegisterService = (data) => {
 
             const payload = JSON.parse(otpRecord.payload || "{}");
             let imageUrl = await uploadImageToCloudinary(payload.image, 'users');
-            const createdUser = await db.User.create({
-                email: payload.email,
-                password: payload.password,
-                firstName: payload.firstName,
-                lastName: payload.lastName,
-                address: payload.address,
-                phonenumber: payload.phonenumber,
-                gender: payload.gender,
-                image: imageUrl,
-                roleId: payload.roleId || "R3",
-                positionId: payload.positionId || "P0",
-                isVerified: true
-            });
+            let createdUser;
+            if (existingUser && !existingUser.password) {
+                // Nâng cấp tài khoản Khách vãng lai (đã đặt lịch qua Bot với password: null) thành tài khoản chính thức
+                existingUser.password = payload.password;
+                existingUser.firstName = payload.firstName;
+                existingUser.lastName = payload.lastName;
+                existingUser.address = payload.address;
+                existingUser.phonenumber = payload.phonenumber;
+                existingUser.gender = payload.gender;
+                if (imageUrl) existingUser.image = imageUrl;
+                existingUser.isVerified = true;
+                await existingUser.save();
+                createdUser = existingUser;
+            } else {
+                createdUser = await db.User.create({
+                    email: payload.email,
+                    password: payload.password,
+                    firstName: payload.firstName,
+                    lastName: payload.lastName,
+                    address: payload.address,
+                    phonenumber: payload.phonenumber,
+                    gender: payload.gender,
+                    image: imageUrl,
+                    roleId: payload.roleId || "R3",
+                    positionId: payload.positionId || "P0",
+                    isVerified: true
+                });
+            }
             await removeRegistration(normalizedEmail);
 
             const jwtPayload = { id: createdUser.id, email: createdUser.email, roleId: createdUser.roleId };

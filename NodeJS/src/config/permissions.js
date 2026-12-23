@@ -53,6 +53,15 @@ export const PUBLIC_PATHS = [
     '/api/sync-rag'
 ];
 
+// Prefix công khai cho Owllee Chat Proxy (hỗ trợ cả khách vãng lai lẫn user đã login)
+export const PUBLIC_PREFIXES = ['/api/owllee/'];
+
+// ==========================================
+// PREFIX API CHO PHÉP BOT OWLLEE GỌI BẰNG x-bookingcare-key
+// (Nguyên tắc quyền tối thiểu — chỉ mở /api/bot/*, KHÔNG mở API web/Admin)
+// ==========================================
+export const BOT_ALLOWED_PREFIXES = ['/api/bot/'];
+
 // ==========================================
 // DANH SÁCH PHÂN QUYỀN (CHỈ DÀNH CHO NHỮNG ROLE NÀY)
 // ==========================================
