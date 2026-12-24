@@ -142,21 +142,12 @@ let initWebRoutes = (app) => {
     router.post('/api/sync-rag', ragController.handleSyncRAG);
 
     // ==========================================
-    // BOT / OWLLEE DEDICATED APIs (Protected by x-bookingcare-key)
+    // BOT / OWLLEE DEDICATED APIs (Protected by bookingcarekey / x-bookingcare-key)
     // ==========================================
-    router.get('/api/bot/doctors', botController.handleGetBotDoctors);
-    router.get('/api/bot/doctors/:id', botController.handleGetBotDoctorDetail);
-    router.get('/api/bot/doctors-available', botController.handleGetBotAvailableDoctors);
-    router.get('/api/bot/doctors/:id/slots', botController.handleGetBotDoctorSlots);
-    router.get('/api/bot/clinics', botController.handleGetBotClinics);
-    router.get('/api/bot/clinics/:id/doctors', botController.handleGetBotDoctorsByClinic);
-    router.get('/api/bot/specialties', botController.handleGetBotSpecialties);
-    router.get('/api/bot/specialties/:id/doctors', botController.handleGetBotDoctorsBySpecialty);
     router.get('/api/bot/stats/overview', botController.handleGetBotStatsOverview);
+    router.post('/api/bot/lookup', botController.handleBotLookup);
     router.post('/api/bot/exchange-turn-code', botController.handleExchangeBotTurnCode);
-    router.get('/api/bot/session-user', botController.handleGetBotSessionUser);
-    router.get('/api/bot/patient/bookings', botController.handleGetBotPatientBookings);
-    router.get('/api/bot/patients/:id/bookings', botController.handleGetBotPatientBookings);
+    router.post('/api/bot/patient/bookings', botController.handleGetBotPatientBookings);
     router.post('/api/bot/bookings', botController.handleCreateBotBooking);
 
     // ==========================================

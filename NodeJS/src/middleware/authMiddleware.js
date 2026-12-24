@@ -32,103 +32,111 @@ const isValidBotApiKey = (incomingKey) => {
 };
 
 const checkUserJWT = async (req, res, next) => {
-    if (isPublicPath(req.path)) {
-        // Route công khai (VD: /api/owllee/*): nếu có Bearer JWT hợp lệ thì vẫn giải mã req.user để định danh user đang chat
-        const optionalToken = req.headers.authorization?.split(' ')[1];
-        if (optionalToken) {
-            const decoded = JWTAction.verifyToken(optionalToken);
-            if (decoded && decoded.scope !== 'bot_turn') {
-                req.user = decoded;
+    try {
+        if (isPublicPath(req.path)) {
+            // Route công khai (VD: /api/owllee/*): nếu có Bearer JWT hợp lệ thì vẫn giải mã req.user để định danh user đang chat
+            const optionalToken = req.headers.authorization?.split(' ')[1];
+            if (optionalToken) {
+                const decoded = JWTAction.verifyToken(optionalToken);
+                if (decoded && decoded.scope !== 'bot_turn') {
+                    req.user = decoded;
+                }
             }
-        }
-        return next();
-    }
-
-    // 1. Xác thực Server-to-Server cho Bot (Owllee) qua Header x-bookingcare-key
-    const apiKey = req.headers['x-bookingcare-key'];
-    // 1. Xác thực Server-to-Server cho Bot (Owllee) — hỗ trợ bookingcarekey (không dấu '-' cho UI Owllee), x_bookingcare_key và x-bookingcare-key
-    const apiKey =
-        req.headers['bookingcarekey'] ||
-        req.headers['x-bookingcare-key'] ||
-        req.headers['x_bookingcare_key'];
-    if (apiKey) {
-        if (!isValidBotApiKey(apiKey)) {
-            return res.status(401).json({
-                errCode: -1,
-                message: 'API Key không hợp lệ!'
-            });
+            return next();
         }
 
-        // Lớp bảo vệ 3: IP Whitelist (chỉ bật khi cấu hình BOT_ALLOWED_IPS trong .env)
-        if (!isAllowedBotIp(req)) {
-            console.warn(`[BOT AUTH BLOCKED IP] Rejected ${req.method} ${req.path} from IP=${req.headers['x-forwarded-for'] || req.ip}`);
-            return res.status(403).json({
-                errCode: 403,
-                message: 'IP gọi API Bot không nằm trong danh sách cho phép!'
-            });
-        }
-
-        req.isBot = true;
-        // Nếu Workflow gửi kèm Authorization: Bearer <short_lived_bot_turn_token> từ bước exchange-turn-code
-        const authHeader = req.headers.authorization;
-        if (authHeader) {
-            const match = /^Bearer\s+(.+)$/i.exec(String(authHeader).trim());
-            const botToken = match ? match[1].trim() : '';
-            const botDecoded = botToken ? JWTAction.verifyBotTurnToken(botToken) : null;
-            if (!botDecoded) {
+        // 1. Xác thực Server-to-Server cho Bot (Owllee) — hỗ trợ bookingcarekey (không dấu '-' cho UI Owllee), x_bookingcare_key và x-bookingcare-key
+        const apiKey =
+            req.headers['bookingcarekey'] ||
+            req.headers['x-bookingcare-key'] ||
+            req.headers['x_bookingcare_key'];
+        if (apiKey) {
+            if (!isValidBotApiKey(apiKey)) {
                 return res.status(401).json({
-                    errCode: 401,
-                    message: 'Bot turn token không hợp lệ hoặc đã hết hạn!'
+                    errCode: -1,
+                    message: 'API Key không hợp lệ!'
                 });
             }
 
-            // Lớp bảo vệ 2 (OAuth2 Replay Revocation): kiểm tra jti có bị thu hồi do phát hiện dùng lại turn_code không
-            if (botDecoded.jti) {
-                try {
-                    const tokenRecord = await db.BotTurnCode.findOne({
-                        where: { issuedJti: botDecoded.jti },
-                        attributes: ['revokedAt'],
-                        raw: true
-                    });
-                    if (!tokenRecord || tokenRecord.revokedAt) {
-                        return res.status(401).json({
-                            errCode: 401,
-                            message: 'Bot turn token đã bị thu hồi do phát hiện bất thường!'
-                        });
-                    }
-                } catch (dbErr) {
-                    console.log('[BOT AUTH REVOCATION CHECK ERROR]', dbErr?.message);
-                    return res.status(500).json({
-                        errCode: -1,
-                        message: 'Lỗi kiểm tra trạng thái xác thực Bot!'
+            // Lớp bảo vệ 3: IP Whitelist (chỉ bật khi cấu hình BOT_ALLOWED_IPS trong .env)
+            if (!isAllowedBotIp(req)) {
+                console.warn(`[BOT AUTH BLOCKED IP] Rejected ${req.method} ${req.path} from IP=${req.headers['x-forwarded-for'] || req.ip}`);
+                return res.status(403).json({
+                    errCode: 403,
+                    message: 'IP gọi API Bot không nằm trong danh sách cho phép!'
+                });
+            }
+
+            req.isBot = true;
+            // Nếu Workflow gửi kèm Authorization: Bearer <short_lived_bot_turn_token> từ bước exchange-turn-code
+            const authHeader = req.headers.authorization;
+            if (authHeader) {
+                const match = /^Bearer\s+(.+)$/i.exec(String(authHeader).trim());
+                const botToken = match ? match[1].trim() : '';
+                const botDecoded = botToken ? JWTAction.verifyBotTurnToken(botToken) : null;
+                if (!botDecoded) {
+                    return res.status(401).json({
+                        errCode: 401,
+                        message: 'Bot turn token không hợp lệ hoặc đã hết hạn!'
                     });
                 }
-            }
-            req.botTurnUser = botDecoded;
-        }
-        console.log(`[BOT AUTH] Owllee called ${req.method} ${req.path}${req.botTurnUser ? ` (turnUser=${req.botTurnUser.id})` : ''}`);
-        return next();
-    }
 
-    // 2. Xác thực người dùng web qua Bearer JWT Token
-    let tokenFromHeader = req.headers.authorization?.split(' ')[1];
-    if (tokenFromHeader) {
-        let decoded = JWTAction.verifyToken(tokenFromHeader);
-        if (decoded && decoded.scope !== 'bot_turn') {
-            req.user = decoded; // Lưu thông tin vào req để dùng cho bước sau
-            // decoded {user: {id: '', roleId: ''}}
-            next();
+                // Lớp bảo vệ 2 (OAuth2 Replay Revocation): kiểm tra jti có bị thu hồi do phát hiện dùng lại turn_code không
+                if (botDecoded.jti) {
+                    try {
+                        const tokenRecord = await db.BotTurnCode.findOne({
+                            where: { issuedJti: botDecoded.jti },
+                            attributes: ['revokedAt'],
+                            raw: true
+                        });
+                        if (!tokenRecord || tokenRecord.revokedAt) {
+                            return res.status(401).json({
+                                errCode: 401,
+                                message: 'Bot turn token đã bị thu hồi do phát hiện bất thường!'
+                            });
+                        }
+                    } catch (dbErr) {
+                        console.log('[BOT AUTH REVOCATION CHECK ERROR]', dbErr?.message);
+                        return res.status(500).json({
+                            errCode: -1,
+                            message: 'Lỗi kiểm tra trạng thái xác thực Bot!'
+                        });
+                    }
+                }
+                req.botTurnUser = botDecoded;
+            }
+            console.log(`[BOT AUTH] Owllee called ${req.method} ${req.path}${req.botTurnUser ? ` (turnUser=${req.botTurnUser.id})` : ''}`);
+            return next();
+        }
+
+        // 2. Xác thực người dùng web qua Bearer JWT Token
+        let tokenFromHeader = req.headers.authorization?.split(' ')[1];
+        if (tokenFromHeader) {
+            let decoded = JWTAction.verifyToken(tokenFromHeader);
+            if (decoded && decoded.scope !== 'bot_turn') {
+                req.user = decoded; // Lưu thông tin vào req để dùng cho bước sau
+                // decoded {user: {id: '', roleId: ''}}
+                next();
+            } else {
+                return res.status(401).json({
+                    errCode: -1,
+                    message: 'Token không hợp lệ hoặc đã hết hạn!'
+                });
+            }
         } else {
             return res.status(401).json({
                 errCode: -1,
-                message: 'Token không hợp lệ hoặc đã hết hạn!'
+                message: 'Bạn chưa đăng nhập (Thiếu Token)!'
             });
         }
-    } else {
-        return res.status(401).json({
-            errCode: -1,
-            message: 'Bạn chưa đăng nhập (Thiếu Token)!'
-        });
+    } catch (error) {
+        console.log('[AUTH MIDDLEWARE ERROR]', error?.message || error);
+        if (!res.headersSent) {
+            return res.status(500).json({
+                errCode: -1,
+                message: 'Lỗi hệ thống khi xác thực!'
+            });
+        }
     }
 };
 

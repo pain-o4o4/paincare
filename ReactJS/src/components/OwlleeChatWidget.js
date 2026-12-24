@@ -10,6 +10,16 @@ const mdParser = new MarkdownIt({
     breaks: true
 });
 
+// Mở mọi link (VD: link thanh toán PayOS) trong tab mới an toàn
+const defaultLinkOpen =
+    mdParser.renderer.rules.link_open ||
+    ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
+mdParser.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+    tokens[idx].attrSet('target', '_blank');
+    tokens[idx].attrSet('rel', 'noopener noreferrer');
+    return defaultLinkOpen(tokens, idx, options, env, self);
+};
+
 const HIDDEN_PREFIXES = ['/login', '/register', '/reset-password', '/system'];
 const STORAGE_CONV_KEY = 'owllee_conversation_id';
 const STORAGE_GUEST_KEY = 'owllee_guest_session_id';
@@ -39,6 +49,26 @@ const getOrCreateGuestId = () => {
         localStorage.setItem(STORAGE_GUEST_KEY, id);
     }
     return id;
+};
+
+const splitSuggestions = (rawText) => {
+    const text = String(rawText || '');
+    const fullMatch = text.match(/\[SUGGESTIONS\]([\s\S]*?)\[\/SUGGESTIONS\]/i);
+    if (fullMatch) {
+        const cleanText = text.replace(fullMatch[0], '').trim();
+        const suggestions = fullMatch[1]
+            .split('|')
+            .map((s) => s.trim())
+            .filter(Boolean)
+            .slice(0, 4);
+        return { cleanText, suggestions };
+    }
+    // Ẩn đoạn thẻ [SUGGESTIONS]... đang stream dở để không hiện chữ thô trên UI
+    const partialIdx = text.search(/\[SUGGESTIONS/i);
+    if (partialIdx !== -1) {
+        return { cleanText: text.slice(0, partialIdx).trim(), suggestions: [] };
+    }
+    return { cleanText: text, suggestions: [] };
 };
 
 const parseSsePayload = (dataStr) => {
@@ -85,10 +115,141 @@ const OwlleeChatWidget = () => {
         () => localStorage.getItem(STORAGE_CONV_KEY) || ''
     );
     const [agentLoaded, setAgentLoaded] = useState(false);
+    const [isLoadingHistory, setIsLoadingHistory] = useState(false);
+    const [showHistory, setShowHistory] = useState(false);
+    const [conversations, setConversations] = useState([]);
+    const [isLoadingConversations, setIsLoadingConversations] = useState(false);
 
     const messagesEndRef = useRef(null);
     const abortControllerRef = useRef(null);
     const lastClaimedKeyRef = useRef('');
+    const loadedConvRef = useRef('');
+
+    const buildAuthHeaders = (includeJson = false) => {
+        const headers = {
+            'x-guest-session-id': getOrCreateGuestId()
+        };
+        if (includeJson) headers['Content-Type'] = 'application/json';
+        const jwtToken = localStorage.getItem('token');
+        if (jwtToken) headers.Authorization = `Bearer ${jwtToken}`;
+        return headers;
+    };
+
+    const loadConversationMessages = async (targetConvId) => {
+        if (!targetConvId) return;
+        setIsLoadingHistory(true);
+        try {
+            const res = await fetch(
+                `${getBackendUrl()}/api/owllee/conversations/${targetConvId}/messages?page=1&limit=50`,
+                { headers: buildAuthHeaders() }
+            );
+            if (res.status === 403 || res.status === 404) {
+                // Phiên thuộc tài khoản khác hoặc đã bị xóa -> reset sạch
+                setConversationId('');
+                setMessages([]);
+                localStorage.removeItem(STORAGE_CONV_KEY);
+                loadedConvRef.current = '';
+                return;
+            }
+            const json = await res.json();
+            const rawList = Array.isArray(json?.data?.data) ? json.data.data : [];
+            const mapped = rawList.map((m, idx) => ({
+                id: m.id || `hist_${idx}_${Date.now()}`,
+                role: m.role === 'user' ? 'user' : 'assistant',
+                content: m.content || ''
+            }));
+            setMessages(mapped);
+            loadedConvRef.current = targetConvId;
+        } catch (err) {
+            console.log('[OwlleeWidget] Load messages error:', err?.message);
+        } finally {
+            setIsLoadingHistory(false);
+        }
+    };
+
+    const loadConversations = async () => {
+        setIsLoadingConversations(true);
+        try {
+            const res = await fetch(
+                `${getBackendUrl()}/api/owllee/conversations?page=1&limit=30`,
+                { headers: buildAuthHeaders() }
+            );
+            const json = await res.json();
+            const list = Array.isArray(json?.data?.data) ? json.data.data : [];
+            setConversations(list);
+        } catch (err) {
+            console.log('[OwlleeWidget] Load conversations error:', err?.message);
+        } finally {
+            setIsLoadingConversations(false);
+        }
+    };
+
+    const handleSelectConversation = async (conv) => {
+        if (!conv?.id) return;
+        if (abortControllerRef.current) {
+            abortControllerRef.current.abort();
+            setIsStreaming(false);
+        }
+        setConversationId(conv.id);
+        localStorage.setItem(STORAGE_CONV_KEY, conv.id);
+        setShowHistory(false);
+        await loadConversationMessages(conv.id);
+    };
+
+    const handleRenameConversation = async (e, conv) => {
+        e.stopPropagation();
+        const nextName = window.prompt('Nhập tên mới cho cuộc trò chuyện:', conv.name || '');
+        if (!nextName || !nextName.trim()) return;
+        try {
+            const res = await fetch(
+                `${getBackendUrl()}/api/owllee/conversations/${conv.id}`,
+                {
+                    method: 'PATCH',
+                    headers: buildAuthHeaders(true),
+                    body: JSON.stringify({ name: nextName.trim() })
+                }
+            );
+            const json = await res.json();
+            if (json?.errCode === 0) {
+                setConversations((prev) =>
+                    prev.map((c) => (c.id === conv.id ? { ...c, name: nextName.trim() } : c))
+                );
+            }
+        } catch (err) {
+            console.log('[OwlleeWidget] Rename error:', err?.message);
+        }
+    };
+
+    const handleDeleteConversation = async (e, conv) => {
+        e.stopPropagation();
+        if (!window.confirm(`Xóa cuộc trò chuyện "${conv.name || 'Không tên'}"?`)) return;
+        try {
+            const res = await fetch(
+                `${getBackendUrl()}/api/owllee/conversations/${conv.id}`,
+                { method: 'DELETE', headers: buildAuthHeaders() }
+            );
+            const json = await res.json();
+            if (json?.errCode === 0) {
+                setConversations((prev) => prev.filter((c) => c.id !== conv.id));
+                if (conv.id === conversationId) {
+                    setConversationId('');
+                    setMessages([]);
+                    localStorage.removeItem(STORAGE_CONV_KEY);
+                    loadedConvRef.current = '';
+                }
+            }
+        } catch (err) {
+            console.log('[OwlleeWidget] Delete error:', err?.message);
+        }
+    };
+
+    const handleToggleHistory = () => {
+        const next = !showHistory;
+        setShowHistory(next);
+        if (next) {
+            loadConversations();
+        }
+    };
 
     const shouldHide = HIDDEN_PREFIXES.some((prefix) =>
         location.pathname.startsWith(prefix)
@@ -150,6 +311,14 @@ const OwlleeChatWidget = () => {
         };
     }, [isOpen, agentLoaded]);
 
+    // Tự động nạp lại lịch sử tin nhắn khi mở Widget sau F5 / reload
+    useEffect(() => {
+        if (!isOpen || !conversationId || isStreaming) return;
+        if (loadedConvRef.current === conversationId && messages.length > 0) return;
+        loadConversationMessages(conversationId);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [isOpen, conversationId]);
+
     useEffect(() => {
         if (messagesEndRef.current) {
             messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
@@ -165,8 +334,10 @@ const OwlleeChatWidget = () => {
             abortControllerRef.current.abort();
         }
         setIsStreaming(false);
+        setShowHistory(false);
         setMessages([]);
         setConversationId('');
+        loadedConvRef.current = '';
         localStorage.removeItem(STORAGE_CONV_KEY);
     };
 
@@ -194,6 +365,7 @@ const OwlleeChatWidget = () => {
         const text = (textOverride !== undefined ? textOverride : input).trim();
         if (!text || isStreaming) return;
 
+        setShowHistory(false);
         setInput('');
         const assistantId = `ai_${Date.now()}`;
         setMessages((prev) => [
@@ -234,6 +406,7 @@ const OwlleeChatWidget = () => {
 
             const headerConvId = response.headers.get('X-Conversation-Id');
             if (headerConvId) {
+                loadedConvRef.current = headerConvId;
                 setConversationId(headerConvId);
                 localStorage.setItem(STORAGE_CONV_KEY, headerConvId);
             }
@@ -243,6 +416,7 @@ const OwlleeChatWidget = () => {
                 const json = await response.json();
                 const finalText = json?.data?.content || json?.errMessage || 'Không có phản hồi.';
                 if (json?.data?.conversation_id) {
+                    loadedConvRef.current = json.data.conversation_id;
                     setConversationId(json.data.conversation_id);
                     localStorage.setItem(STORAGE_CONV_KEY, json.data.conversation_id);
                 }
@@ -372,6 +546,15 @@ const OwlleeChatWidget = () => {
                         <div className="owllee-chat-actions">
                             <button
                                 type="button"
+                                className={`owllee-icon-btn ${showHistory ? 'is-active' : ''}`}
+                                onClick={handleToggleHistory}
+                                title="Lịch sử trò chuyện"
+                                aria-label="Lịch sử trò chuyện"
+                            >
+                                <i className="fas fa-history" />
+                            </button>
+                            <button
+                                type="button"
                                 className="owllee-icon-btn"
                                 onClick={handleNewChat}
                                 title="Cuộc trò chuyện mới"
@@ -404,8 +587,72 @@ const OwlleeChatWidget = () => {
                         </div>
                     </div>
 
-                    <div className="owllee-chat-messages">
-                        {messages.length === 0 && (
+                    {showHistory ? (
+                        <div className="owllee-history-panel">
+                            <div className="owllee-history-header">
+                                <span>Cuộc trò chuyện gần đây</span>
+                                <button
+                                    type="button"
+                                    className="owllee-history-new-btn"
+                                    onClick={handleNewChat}
+                                >
+                                    <i className="fas fa-plus" /> Đoạn chat mới
+                                </button>
+                            </div>
+                            <div className="owllee-history-list">
+                                {isLoadingConversations ? (
+                                    <div className="owllee-history-empty">Đang tải lịch sử...</div>
+                                ) : conversations.length === 0 ? (
+                                    <div className="owllee-history-empty">
+                                        Chưa có cuộc trò chuyện nào được lưu.
+                                    </div>
+                                ) : (
+                                    conversations.map((conv) => (
+                                        <div
+                                            key={conv.id}
+                                            className={`owllee-history-item ${
+                                                conv.id === conversationId ? 'is-selected' : ''
+                                            }`}
+                                            onClick={() => handleSelectConversation(conv)}
+                                        >
+                                            <div className="owllee-history-info">
+                                                <div className="owllee-history-name">
+                                                    {conv.name || 'Cuộc trò chuyện mới'}
+                                                </div>
+                                                {conv.updated_at && (
+                                                    <div className="owllee-history-time">
+                                                        {new Date(conv.updated_at).toLocaleString('vi-VN')}
+                                                    </div>
+                                                )}
+                                            </div>
+                                            <div className="owllee-history-item-actions">
+                                                <button
+                                                    type="button"
+                                                    title="Đổi tên"
+                                                    onClick={(e) => handleRenameConversation(e, conv)}
+                                                >
+                                                    <i className="fas fa-pen" />
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    title="Xóa"
+                                                    className="is-danger"
+                                                    onClick={(e) => handleDeleteConversation(e, conv)}
+                                                >
+                                                    <i className="fas fa-trash" />
+                                                </button>
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="owllee-chat-messages">
+                            {isLoadingHistory && messages.length === 0 && (
+                                <div className="owllee-history-empty">Đang tải lại cuộc trò chuyện...</div>
+                            )}
+                            {!isLoadingHistory && messages.length === 0 && (
                             <div className="owllee-welcome">
                                 <div className="owllee-msg is-assistant">
                                     <div
@@ -432,33 +679,60 @@ const OwlleeChatWidget = () => {
                             </div>
                         )}
 
-                        {messages.map((msg) => (
-                            <div
-                                key={msg.id}
-                                className={`owllee-msg ${
-                                    msg.role === 'user' ? 'is-user' : 'is-assistant'
-                                }`}
-                            >
-                                <div className="owllee-msg-bubble">
-                                    {msg.role === 'user' ? (
-                                        msg.content
-                                    ) : msg.content ? (
+                            {messages.map((msg, idx) => {
+                                const isLastAssistant =
+                                    msg.role !== 'user' &&
+                                    idx === messages.length - 1 &&
+                                    !isStreaming;
+                                const { cleanText, suggestions } =
+                                    msg.role === 'user'
+                                        ? { cleanText: msg.content, suggestions: [] }
+                                        : splitSuggestions(msg.content);
+
+                                return (
+                                    <React.Fragment key={msg.id}>
                                         <div
-                                            className="owllee-markdown"
-                                            dangerouslySetInnerHTML={{
-                                                __html: mdParser.render(msg.content)
-                                            }}
-                                        />
-                                    ) : (
-                                        <span className="owllee-typing">
-                                            Đang suy nghĩ...
-                                        </span>
-                                    )}
-                                </div>
-                            </div>
-                        ))}
-                        <div ref={messagesEndRef} />
-                    </div>
+                                            className={`owllee-msg ${
+                                                msg.role === 'user' ? 'is-user' : 'is-assistant'
+                                            }`}
+                                        >
+                                            <div className="owllee-msg-bubble">
+                                                {msg.role === 'user' ? (
+                                                    cleanText
+                                                ) : cleanText ? (
+                                                    <div
+                                                        className="owllee-markdown"
+                                                        dangerouslySetInnerHTML={{
+                                                            __html: mdParser.render(cleanText)
+                                                        }}
+                                                    />
+                                                ) : (
+                                                    <span className="owllee-typing">
+                                                        Đang suy nghĩ...
+                                                    </span>
+                                                )}
+                                            </div>
+                                        </div>
+                                        {isLastAssistant && suggestions.length > 0 && (
+                                            <div className="owllee-suggestions owllee-followup-suggestions">
+                                                {suggestions.map((q, sIdx) => (
+                                                    <button
+                                                        key={sIdx}
+                                                        type="button"
+                                                        className="owllee-suggestion-chip"
+                                                        onClick={() => sendMessage(q)}
+                                                    >
+                                                        {q}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </React.Fragment>
+                                );
+                            })}
+                            <div ref={messagesEndRef} />
+                        </div>
+                    )}
 
                     <div className="owllee-chat-input-bar">
                         <textarea

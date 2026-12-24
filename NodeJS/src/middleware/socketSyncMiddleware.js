@@ -14,8 +14,19 @@ const socketSyncMiddleware = (req, res, next) => {
         // Chỉ xử lý các mutation methods
         if (['POST', 'PUT', 'DELETE'].includes(req.method)) {
             
-            // Loại trừ các API liên quan đến Auth / Chat / Search (những API không cần broadcast làm mới giao diện)
-            const excludedPaths = ['/login', '/refresh-token', '/logout', '/chat-with-ai', '/save-chat-message', '/payos-webhook', '/owllee/'];
+            // Loại trừ các API liên quan đến Auth / Chat / Search / Bot read-only (không cần broadcast làm mới giao diện)
+            const excludedPaths = [
+                '/login',
+                '/refresh-token',
+                '/logout',
+                '/chat-with-ai',
+                '/save-chat-message',
+                '/payos-webhook',
+                '/owllee/',
+                '/bot/lookup',
+                '/bot/exchange-turn-code',
+                '/bot/patient/bookings'
+            ];
             const isExcluded = excludedPaths.some(p => req.path.includes(p));
 
             if (!isExcluded && data && data.errCode === 0) {

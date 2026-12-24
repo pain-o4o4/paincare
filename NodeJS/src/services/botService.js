@@ -800,9 +800,15 @@ let getBotPatientBookingsService = (patientId, status = 'all', options = {}) => 
                 const cleanEmail = String(options.email).trim().toLowerCase();
                 const found = await db.User.findOne({
                     where: { email: cleanEmail },
-                    attributes: ['id'],
+                    attributes: ['id', 'password'],
                     raw: true
                 });
+                if (found && found.password) {
+                    return resolve({
+                        errCode: 7,
+                        errMessage: 'Email này đã được đăng ký tài khoản BookingCare. Vui lòng đăng nhập để xem lịch hẹn của bạn!'
+                    });
+                }
                 if (found) id = found.id;
             }
             if (Number.isNaN(id)) {
@@ -890,9 +896,16 @@ let createBotBookingService = (payload = {}, options = {}) => {
                 const cleanEmail = String(payload.email).trim().toLowerCase();
                 patient = await db.User.findOne({
                     where: { email: cleanEmail },
-                    attributes: ['id', 'firstName', 'lastName', 'email', 'phonenumber'],
+                    attributes: ['id', 'firstName', 'lastName', 'email', 'phonenumber', 'password'],
                     raw: true
                 });
+                // Chặn khách chưa đăng nhập đặt lịch ké vào email của tài khoản đã có mật khẩu thật
+                if (patient && patient.password) {
+                    return resolve({
+                        errCode: 7,
+                        errMessage: 'Email này đã được đăng ký tài khoản BookingCare. Vui lòng đăng nhập để đặt lịch khám!'
+                    });
+                }
                 if (!patient && payload.fullName) {
                     const nameParts = String(payload.fullName).trim().split(/\s+/);
                     const firstName = nameParts.pop() || 'Khách';
